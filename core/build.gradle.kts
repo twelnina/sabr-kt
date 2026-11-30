@@ -23,3 +23,11 @@ kotlin {
         }
     }
 }
+
+tasks.named<Test>("jvmTest") {
+    if (!providers.gradleProperty("sabrLive").isPresent) {
+        filter {
+            excludeTestsMatching("SabrLiveTest")
+        }
+    }
+}
