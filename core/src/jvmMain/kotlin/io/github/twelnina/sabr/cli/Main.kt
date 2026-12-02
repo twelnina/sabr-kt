@@ -3,18 +3,20 @@ package io.github.twelnina.sabr.cli
 import io.github.twelnina.sabr.innertube.InnerTubeClient
 import io.github.twelnina.sabr.innertube.InnerTubeHttpException
 import io.github.twelnina.sabr.innertube.fetchPlayerConfig
-import io.github.twelnina.sabr.network.createSabrHttpClient
+import io.ktor.client.*
+import io.ktor.client.engine.java.*
 import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
 
 suspend fun main() {
+    print("Enter a YouTube video id: ")
     val videoId = readlnOrNull()?.trim().orEmpty()
     if (videoId.isEmpty()) {
         System.err.println("Enter a YouTube video ID.")
         return
     }
 
-    val httpClient = createSabrHttpClient()
+    val httpClient = HttpClient(Java)
     try {
         val config = fetchPlayerConfig(httpClient, videoId)
         val innerTube = InnerTubeClient(
