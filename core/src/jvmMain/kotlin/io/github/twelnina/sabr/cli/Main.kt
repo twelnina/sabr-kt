@@ -3,6 +3,7 @@ package io.github.twelnina.sabr.cli
 import io.github.twelnina.sabr.innertube.InnerTubeClient
 import io.github.twelnina.sabr.innertube.InnerTubeHttpException
 import io.github.twelnina.sabr.innertube.fetchPlayerConfig
+import io.github.twelnina.sabr.innertube.transformSabrNParameter
 import io.ktor.client.*
 import io.ktor.client.engine.java.*
 import kotlinx.io.IOException
@@ -24,7 +25,7 @@ suspend fun main() {
             clientVersion = config.clientVersion,
             signatureTimestamp = config.signatureTimestamp
         )
-        val url = innerTube.findSabrUrl(videoId)
+        val url = innerTube.findSabrUrl(videoId)?.let(::transformSabrNParameter)
         if (url == null) {
             System.err.println("No SABR URL found for $videoId")
         } else {
