@@ -22,6 +22,7 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(libs.ktor.client.java)
+            implementation(libs.closure.compiler)
         }
     }
 }

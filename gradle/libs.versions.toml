@@ -3,6 +3,7 @@ kotlin = "2.4.21"
 ktor = "3.6.1"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
+closure-compiler = "v20261129"
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
@@ -13,3 +14,4 @@ ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+closure-compiler = { module = "com.google.javascript:closure-compiler", version.ref = "closure-compiler" }
