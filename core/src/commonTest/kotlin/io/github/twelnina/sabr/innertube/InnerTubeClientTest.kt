@@ -42,7 +42,7 @@ class InnerTubeClientTest {
         }
 
         client.use { httpClient ->
-            assertEquals(sabrUrl, createClient(httpClient).findSabrUrl("testVideoId"))
+            assertEquals(sabrUrl, createClient(httpClient).fetchSabrUrl("testVideoId", null))
         }
     }
 
@@ -54,7 +54,7 @@ class InnerTubeClientTest {
         }
 
         client.use { httpClient ->
-            assertEquals(sabrUrl, createClient(httpClient).findSabrUrl("testVideoId"))
+            assertEquals(sabrUrl, createClient(httpClient).fetchSabrUrl("testVideoId", null))
         }
     }
 
@@ -77,7 +77,7 @@ class InnerTubeClientTest {
 
         for (body in responses) {
             mockHttpClient { respond(body) }.use { httpClient ->
-                assertNull(createClient(httpClient).findSabrUrl("testVideoId"), "Response: $body")
+                assertNull(createClient(httpClient).fetchSabrUrl("testVideoId", null), "Response: $body")
             }
         }
     }
@@ -88,7 +88,7 @@ class InnerTubeClientTest {
 
         client.use { httpClient ->
             val error = assertFailsWith<InnerTubeHttpException> {
-                createClient(httpClient).findSabrUrl("testVideoId")
+                createClient(httpClient).fetchSabrUrl("testVideoId", null)
             }
             assertEquals(403, error.statusCode)
         }
@@ -100,7 +100,7 @@ class InnerTubeClientTest {
 
         client.use { httpClient ->
             assertFailsWith<SerializationException> {
-                createClient(httpClient).findSabrUrl("testVideoId")
+                createClient(httpClient).fetchSabrUrl("testVideoId", null)
             }
         }
     }

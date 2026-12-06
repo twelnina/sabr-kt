@@ -10,14 +10,16 @@ import kotlinx.serialization.json.*
 
 internal data class PlayerConfig(
     val clientVersion: String,
-    val signatureTimestamp: Int
+    val signatureTimestamp: Int,
+    val baseJsUrl: String? = null
 )
 
 internal suspend fun fetchPlayerConfig(httpClient: HttpClient, videoId: String): PlayerConfig {
     val ytcfg = extractYtcfg(fetchYoutubeHtml(httpClient, videoId))
     return PlayerConfig(
         clientVersion = extractClientVersion(ytcfg),
-        signatureTimestamp = extractSignatureTimestamp(ytcfg)
+        signatureTimestamp = extractSignatureTimestamp(ytcfg),
+        baseJsUrl = extractBaseJsUrl(ytcfg)
     )
 }
 
@@ -34,6 +36,27 @@ private fun extractSignatureTimestamp(ytcfg: JsonObject): Int =
         ?.intOrNull
         ?.takeIf { it > 0 }
         ?: throw IOException("YouTube ytcfg is missing a valid STS")
+
+private fun extractBaseJsUrl(ytcfg: JsonObject): String? {
+    val contexts = ytcfg["WEB_PLAYER_CONTEXT_CONFIGS"] as? JsonObject
+    val candidates = sequenceOf(ytcfg["PLAYER_JS_URL"]) +
+            contexts.orEmpty().values.asSequence().map { (it as? JsonObject)?.get("jsUrl") }
+
+    return candidates
+        .filterIsInstance<JsonPrimitive>()
+        .filter { it.isString }
+        .map { it.content.trim() }
+        .filter { it.isNotEmpty() }
+        .firstNotNullOfOrNull { path ->
+            val url = try {
+                URLBuilder().takeFrom("https://www.youtube.com").takeFrom(path)
+            } catch (_: URLParserException) {
+                return@firstNotNullOfOrNull null
+            }
+
+            url.takeIf { it.protocolOrNull == URLProtocol.HTTPS && it.host.isNotBlank() }?.buildString()
+        }
+}
 
 private suspend fun fetchYoutubeHtml(httpClient: HttpClient, videoId: String): String {
     val response = httpClient.get("https://www.youtube.com/watch") {

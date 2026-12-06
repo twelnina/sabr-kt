@@ -4,6 +4,7 @@ import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlinx.io.IOException
 import kotlinx.serialization.json.*
 
 internal class InnerTubeClient(
@@ -11,6 +12,20 @@ internal class InnerTubeClient(
     private val clientVersion: String,
     private val signatureTimestamp: Int
 ) {
+    suspend fun fetchSabrUrl(videoID: String, playerJsUrl: String?): String? {
+        val unTransformedUrl = findRawSabrUrl(videoID) ?: return null
+        return transformNParameter(unTransformedUrl, playerJsUrl)
+    }
+
+    private suspend fun findRawSabrUrl(videoId: String): String? {
+        val response = requestPlayer(videoId)
+        if (!response.status.isSuccess()) {
+            throw InnerTubeHttpException(response.status.value)
+        }
+
+        return extractSabrUrl(response.bodyAsText())
+    }
+
     private suspend fun requestPlayer(videoId: String): HttpResponse {
         val body = buildJsonObject {
             put("videoId", videoId)
@@ -41,13 +56,28 @@ internal class InnerTubeClient(
         return url.takeIf { it.isString }?.content?.trim()?.takeIf(::isAbsoluteHttpUrl)
     }
 
-    suspend fun findSabrUrl(videoId: String): String? {
-        val response = requestPlayer(videoId)
-        if (!response.status.isSuccess()) {
-            throw InnerTubeHttpException(response.status.value)
+    private suspend fun transformNParameter(sabrUrl: String, baseJsUrl: String?): String {
+        if (!Url(sabrUrl).parameters.contains("n")) {
+            return sabrUrl
         }
 
-        return extractSabrUrl(response.bodyAsText())
+        val url = URLBuilder().takeFrom(sabrUrl)
+        val n = url.parameters["n"] ?: return sabrUrl
+        val jsUrl = baseJsUrl ?: throw IOException("Youtube ytcfg is missing the player JS URL")
+
+        val baseJs = fetchBaseJs(jsUrl)
+        val transformedN = extractNTransformScript(baseJs).evaluate(n)
+
+        url.parameters["n"] = transformedN
+        return url.buildString()
+    }
+
+    private suspend fun fetchBaseJs(playerJsUrl: String): String {
+        val response = httpClient.get(playerJsUrl)
+        if (!response.status.isSuccess()) {
+            throw IOException("Failed to fetch player base.js (HTTP ${response.status.value})")
+        }
+        return response.bodyAsText()
     }
 }
 
