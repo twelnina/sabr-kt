@@ -37,25 +37,22 @@ private fun extractSignatureTimestamp(ytcfg: JsonObject): Int =
         ?.takeIf { it > 0 }
         ?: throw IOException("YouTube ytcfg is missing a valid STS")
 
-private fun extractBaseJsUrl(ytcfg: JsonObject): String? {
+private fun extractBaseJsUrl(ytcfg: JsonObject): String? =
+    extractPlayerId(ytcfg)?.let { playerId ->
+        "https://www.youtube.com/s/player/$playerId/player-plasma-es6-en_US.vflset/base.js"
+    }
+
+private fun extractPlayerId(ytcfg: JsonObject): String? {
+    val playerIdPattern = Regex("""^(?:(?:https:)?//[^/\s?#]+)?/s/player/([A-Za-z0-9_-]+)/""")
+
     val contexts = ytcfg["WEB_PLAYER_CONTEXT_CONFIGS"] as? JsonObject
     val candidates = sequenceOf(ytcfg["PLAYER_JS_URL"]) +
-            contexts.orEmpty().values.asSequence().map { (it as? JsonObject)?.get("jsUrl") }
+            contexts.orEmpty().values.asSequence().map { it as? JsonObject }
 
-    return candidates
-        .filterIsInstance<JsonPrimitive>()
-        .filter { it.isString }
-        .map { it.content.trim() }
-        .filter { it.isNotEmpty() }
-        .firstNotNullOfOrNull { path ->
-            val url = try {
-                URLBuilder().takeFrom("https://www.youtube.com").takeFrom(path)
-            } catch (_: URLParserException) {
-                return@firstNotNullOfOrNull null
-            }
-
-            url.takeIf { it.protocolOrNull == URLProtocol.HTTPS && it.host.isNotBlank() }?.buildString()
-        }
+    return candidates.firstNotNullOfOrNull { candidate ->
+        val value = candidate as? JsonPrimitive ?: return@firstNotNullOfOrNull null
+        playerIdPattern.find(value.content.trim())?.groupValues?.get(1)
+    }
 }
 
 private suspend fun fetchYoutubeHtml(httpClient: HttpClient, videoId: String): String {
