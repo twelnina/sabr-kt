@@ -14,6 +14,7 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.ktor.client.core)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.quickjs.kt)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -22,6 +23,7 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(libs.ktor.client.java)
+            implementation(libs.closure.compiler)
         }
     }
 }

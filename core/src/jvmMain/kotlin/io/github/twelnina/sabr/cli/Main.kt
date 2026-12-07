@@ -2,7 +2,9 @@ package io.github.twelnina.sabr.cli
 
 import io.github.twelnina.sabr.innertube.InnerTubeClient
 import io.github.twelnina.sabr.innertube.InnerTubeHttpException
-import io.github.twelnina.sabr.innertube.fetchPlayerConfig
+import io.github.twelnina.sabr.innertube.InnerTubeResponseException
+import io.github.twelnina.sabr.innertube.NTransformException
+import io.github.twelnina.sabr.innertube.PlayerConfigException
 import io.ktor.client.*
 import io.ktor.client.engine.java.*
 import kotlinx.io.IOException
@@ -17,21 +19,19 @@ suspend fun main() {
     }
 
     val httpClient = HttpClient(Java)
+    val client = InnerTubeClient(httpClient)
+
     try {
-        val config = fetchPlayerConfig(httpClient, videoId)
-        val innerTube = InnerTubeClient(
-            httpClient = httpClient,
-            clientVersion = config.clientVersion,
-            signatureTimestamp = config.signatureTimestamp
-        )
-        val url = innerTube.findSabrUrl(videoId)
-        if (url == null) {
-            System.err.println("No SABR URL found for $videoId")
-        } else {
-            println(url)
-        }
+        val url = client.fetchSabrUrl(videoId)
+        println(url)
     } catch (e: InnerTubeHttpException) {
-        System.err.println("Innertube Player API returned HTTP ${e.statusCode}.")
+        System.err.println(e.message)
+    } catch (e: PlayerConfigException) {
+        System.err.println(e.message)
+    } catch (e: InnerTubeResponseException) {
+        System.err.println(e.message)
+    } catch (e: NTransformException) {
+        System.err.println(e.message)
     } catch (e: IOException) {
         System.err.println("YouTube request failed: ${e.message}")
     } catch (_: SerializationException) {
