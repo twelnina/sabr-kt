@@ -9,7 +9,6 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -132,10 +131,10 @@ class InnerTubeClientTest {
     @Test
     fun reportsWatchPageHttpError() = runTest {
         mockHttpClient(watchStatus = HttpStatusCode.ServiceUnavailable).use { httpClient ->
-            val error = assertFailsWith<IOException> {
+            val error = assertFailsWith<InnerTubeHttpException> {
                 InnerTubeClient(httpClient).fetchSabrUrl("testVideoId")
             }
-            assertEquals("YouTube watch page returned HTTP 503", error.message)
+            assertEquals(503, error.statusCode)
         }
     }
 
@@ -149,7 +148,7 @@ class InnerTubeClientTest {
         """.trimIndent()
 
         mockHttpClient(watchHtml = watchHtml).use { httpClient ->
-            val error = assertFailsWith<IOException> {
+            val error = assertFailsWith<PlayerConfigException> {
                 InnerTubeClient(httpClient).fetchSabrUrl("testVideoId")
             }
             assertEquals("YouTube ytcfg is missing a valid STS", error.message)
@@ -181,10 +180,10 @@ class InnerTubeClientTest {
             { respond(playerResponse("https://example.com/sabr?n=raw")) },
             baseJsResponse(HttpStatusCode.NotFound)
         ).use { httpClient ->
-            val error = assertFailsWith<IOException> {
+            val error = assertFailsWith<InnerTubeHttpException> {
                 InnerTubeClient(httpClient).fetchSabrUrl("testVideoId")
             }
-            assertEquals("Failed to fetch player base.js (HTTP 404)", error.message)
+            assertEquals(404, error.statusCode)
         }
     }
 

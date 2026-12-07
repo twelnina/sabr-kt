@@ -38,7 +38,10 @@ internal class InnerTubeClient(
             parameter("v", videoId)
         }
         if (!response.status.isSuccess()) {
-            throw IOException("YouTube watch page returned HTTP ${response.status.value}")
+            throw InnerTubeHttpException(
+                statusCode = response.status.value,
+                resource = "Youtube watch page"
+            )
         }
         return response.bodyAsText()
     }
@@ -112,7 +115,10 @@ internal class InnerTubeClient(
     private suspend fun fetchBaseJs(baseJsUrl: String): String {
         val response = httpClient.get(baseJsUrl)
         if (!response.status.isSuccess()) {
-            throw IOException("Failed to fetch player base.js (HTTP ${response.status.value})")
+            throw InnerTubeHttpException(
+                statusCode = response.status.value,
+                resource = "Youtube player base.js"
+            )
         }
         return response.bodyAsText()
     }

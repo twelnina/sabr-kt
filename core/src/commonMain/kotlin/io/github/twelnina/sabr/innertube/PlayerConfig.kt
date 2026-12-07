@@ -1,6 +1,5 @@
 package io.github.twelnina.sabr.innertube
 
-import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
 
@@ -13,6 +12,8 @@ internal data class PlayerConfig(
         val baseJsUrl: String
     )
 }
+
+internal class PlayerConfigException(message: String) : Exception(message)
 
 internal fun extractYtcfg(html: String): JsonObject = buildJsonObject {
     val ytcfgSet = Regex("""\bytcfg\s*\.\s*set\s*\(\s*(?=\{)""")
@@ -36,14 +37,14 @@ internal fun extractClientVersion(ytcfg: JsonObject): String =
         ?.takeIf { it.isString }
         ?.content
         ?.takeIf { it.isNotBlank() }
-        ?: throw IOException("YouTube ytcfg is missing a valid INNERTUBE_CLIENT_VERSION")
+        ?: throw PlayerConfigException("YouTube ytcfg is missing a valid INNERTUBE_CLIENT_VERSION")
 
 internal fun extractSignatureTimestamp(ytcfg: JsonObject): Int =
     (ytcfg["STS"] as? JsonPrimitive)
         ?.takeUnless { it.isString }
         ?.intOrNull
         ?.takeIf { it > 0 }
-        ?: throw IOException("YouTube ytcfg is missing a valid STS")
+        ?: throw PlayerConfigException("YouTube ytcfg is missing a valid STS")
 
 internal fun extractBaseJsUrl(ytcfg: JsonObject): String {
     val playerIdPattern = Regex("""^(?:(?:https:)?//[^/\s?#]+)?/s/player/([A-Za-z0-9_-]+)/""")
@@ -57,7 +58,7 @@ internal fun extractBaseJsUrl(ytcfg: JsonObject): String {
         .filter { it.isString }
         .firstNotNullOfOrNull { candidate ->
             playerIdPattern.find(candidate.content.trim())?.groupValues?.get(1)
-        } ?: throw IOException("Youtube ytcfg is missing a valid player ID")
+        } ?: throw PlayerConfigException("Youtube ytcfg is missing a valid player ID")
 
     return "https://www.youtube.com/s/player/$playerId/player-plasma-es6-en_US.vflset/base.js"
 }

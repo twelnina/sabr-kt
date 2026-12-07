@@ -1,6 +1,5 @@
 package io.github.twelnina.sabr.innertube
 
-import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,7 +35,7 @@ class PlayerConfigTest {
             """<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version"});</script>"""
         )
 
-        val error = assertFailsWith<IOException> { extractSignatureTimestamp(ytcfg) }
+        val error = assertFailsWith<PlayerConfigException> { extractSignatureTimestamp(ytcfg) }
         assertEquals("YouTube ytcfg is missing a valid STS", error.message)
     }
 
@@ -90,7 +89,7 @@ class PlayerConfigTest {
             <script>ytcfg.set("INNERTUBE_CLIENT_VERSION", "test-version");</script>
         """.trimIndent()
 
-        val error = assertFailsWith<IOException> { extractClientVersion(extractYtcfg(html)) }
+        val error = assertFailsWith<PlayerConfigException> { extractClientVersion(extractYtcfg(html)) }
         assertEquals("YouTube ytcfg is missing a valid INNERTUBE_CLIENT_VERSION", error.message)
     }
 
@@ -99,7 +98,7 @@ class PlayerConfigTest {
         for (version in listOf("\"\"", "\"   \"", "123", "true", "null", "{}", "[]")) {
             val ytcfg = extractYtcfg("""<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": $version});</script>""")
 
-            val error = assertFailsWith<IOException>("INNERTUBE_CLIENT_VERSION = $version") {
+            val error = assertFailsWith<PlayerConfigException>("INNERTUBE_CLIENT_VERSION = $version") {
                 extractClientVersion(ytcfg)
             }
             assertEquals("YouTube ytcfg is missing a valid INNERTUBE_CLIENT_VERSION", error.message)
@@ -111,7 +110,7 @@ class PlayerConfigTest {
         for (timestamp in listOf("0", "-1", "1.5", "2147483648", "\"12345\"", "true", "null", "{}", "[]")) {
             val ytcfg = extractYtcfg("""<script>ytcfg.set({"STS": $timestamp});</script>""")
 
-            val error = assertFailsWith<IOException>("STS = $timestamp") {
+            val error = assertFailsWith<PlayerConfigException>("STS = $timestamp") {
                 extractSignatureTimestamp(ytcfg)
             }
             assertEquals("YouTube ytcfg is missing a valid STS", error.message)
@@ -198,7 +197,7 @@ class PlayerConfigTest {
             """.trimIndent()
         )
 
-        val error = assertFailsWith<IOException> { extractBaseJsUrl(ytcfg) }
+        val error = assertFailsWith<PlayerConfigException> { extractBaseJsUrl(ytcfg) }
         assertEquals("Youtube ytcfg is missing a valid player ID", error.message)
     }
 }

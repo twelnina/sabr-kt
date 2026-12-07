@@ -9,7 +9,6 @@ import com.google.javascript.jscomp.SourceFile
 import com.google.javascript.rhino.IR
 import com.google.javascript.rhino.Node
 import com.google.javascript.rhino.Token
-import kotlinx.io.IOException
 
 internal actual fun extractNTransformScript(baseJs: String): NParameterTransformScript {
     val compiler = Compiler()
@@ -21,10 +20,10 @@ internal actual fun extractNTransformScript(baseJs: String): NParameterTransform
     val script = compiler.parse(SourceFile.fromCode("base.js", baseJs))
     val error = compiler.errors.firstOrNull()
     if (error != null) {
-        throw IOException("Failed to parse player base.js: $error")
+        throw NTransformException("Failed to parse player base.js: $error")
     }
     if (script == null || !script.isScript) {
-        throw IOException("Failed to parse player base.js: missing script node")
+        throw NTransformException("Failed to parse player base.js: missing script node")
     }
 
     val bindings = indexPlayerBindings(compiler, script)
@@ -33,7 +32,7 @@ internal actual fun extractNTransformScript(baseJs: String): NParameterTransform
 
     val call = findNTransformExpression(script, bindings)
     val declaration = bindings.declarations[call.function]
-        ?: throw IOException("Failed to locate the n transform function declaration")
+        ?: throw NTransformException("Failed to locate the n transform function declaration")
     val scope = checkNotNull(declaration.parent?.parent)
     val wrapper = NodeUtil.getEnclosingFunction(scope)
     val wrapperCall = wrapper?.parent?.takeIf {
@@ -41,7 +40,7 @@ internal actual fun extractNTransformScript(baseJs: String): NParameterTransform
         it.isCall && it.firstChild === wrapper && statement?.isExprResult == true && statement.parent === script
     }
     if (scope !== script && (wrapper?.lastChild !== scope || wrapperCall == null)) {
-        throw IOException("Unsupported scope for the n transform function")
+        throw NTransformException("Unsupported scope for the n transform function")
     }
 
     val wrapperArguments = generateSequence(wrapper?.next) { it.next }.toList()
@@ -55,7 +54,7 @@ internal actual fun extractNTransformScript(baseJs: String): NParameterTransform
             script,
             scope
         )
-    } catch (_: IOException) {
+    } catch (_: NTransformException) {
         return assemblePlayerScope(script, scope, wrapper, call, options)
     }
     return assembleTransformScript(baseJs, script, scope, wrapper, wrapperCall, wrapperArguments, dependencies, call)
@@ -87,7 +86,7 @@ private fun findNTransformExpression(script: Node, bindings: PlayerBindings): NT
         .take(2)
         .toList()
 
-    return candidates.singleOrNull() ?: throw IOException("Failed to locate a unique n transform call in player base.js")
+    return candidates.singleOrNull() ?: throw NTransformException("Failed to locate a unique n transform call in player base.js")
 }
 
 private data class PlayerBindings(
@@ -198,7 +197,7 @@ private fun collectTransformDefinitions(
     val definitions = findDependencyInitializers(bindings, setOf(transform)).toMutableMap()
     val function = definitions.getValue(transform)
     if (!function.isFunction) {
-        throw IOException("The n transform declaration does not initialize a function")
+        throw NTransformException("The n transform declaration does not initialize a function")
     }
 
     val pending = ArrayDeque<DependencyVisit>()
@@ -235,7 +234,7 @@ private fun collectTransformDefinitions(
             wrapperParameters == null || it.parent !== wrapperParameters
         }
         if (!expression.isFunction && references.size != localReferences.size && expression !in propertyWrites) {
-            throw IOException("A dependency initializer requires the player scope")
+            throw NTransformException("A dependency initializer requires the player scope")
         }
         val unresolved = localReferences.keys - definitions.keys
         if (unresolved.isNotEmpty()) {
@@ -264,7 +263,7 @@ private fun collectTransformDefinitions(
                 property == null || null in properties || property in properties
 
             if (initializedByCalls[declaration].orEmpty().any(::affectsReference)) {
-                throw IOException("An initialization call writes to ${declaration.string}")
+                throw NTransformException("An initialization call writes to ${declaration.string}")
             }
             for (target in bindings.propertyWrites[declaration].orEmpty()) {
                 if (!affectsReference(target.writtenProperty())) continue
@@ -273,7 +272,7 @@ private fun collectTransformDefinitions(
 
                 val statement = target.parent?.parent?.takeIf {
                     it.isExprResult && (it.parent === script || it.parent === scope)
-                } ?: throw IOException("A property write requires the player scope")
+                } ?: throw NTransformException("A property write requires the player scope")
                 if (propertyWrites.add(statement)) {
                     pending.addLast(DependencyVisit(statement, emptyList()))
                 }
@@ -307,7 +306,7 @@ private fun assembleTransformScript(
         val statements = when (declaration.parent?.parent) {
             script -> globals
             scope -> locals
-            else -> throw IOException("Unsupported scope for n transform dependency ${declaration.string}")
+            else -> throw NTransformException("Unsupported scope for n transform dependency ${declaration.string}")
         }
         statements.addAll(renderDefinition(baseJs, declaration, initializer))
     }
@@ -353,7 +352,7 @@ private fun renderDefinition(baseJs: String, declaration: Node, value: Node): Li
         Token.VAR -> "var"
         Token.LET -> "let"
         Token.CONST -> "const"
-        else -> throw IOException("Unsupported declaration for n transform dependency ${declaration.string}")
+        else -> throw NTransformException("Unsupported declaration for n transform dependency ${declaration.string}")
     }
     val name = declaration.string
     val expression = value.sourceText(baseJs)
@@ -545,7 +544,7 @@ private fun PlayerBindings.initializers(declaration: Node): List<Node> {
 private fun findDependencyInitializers(bindings: PlayerBindings, declarations: Set<Node>): Map<Node, Node> =
     declarations.associateWith { declaration ->
         bindings.initializers(declaration).singleOrNull()
-            ?: throw IOException("Failed to resolve a unique initializer for ${declaration.string}")
+            ?: throw NTransformException("Failed to resolve a unique initializer for ${declaration.string}")
     }
 
 private fun Node.walk(includeSubtree: (Node) -> Boolean = { true }): Sequence<Node> = sequence {

@@ -5,7 +5,6 @@ import com.dokar.quickjs.quickJs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.IOException
 
 internal data class NParameterTransformScript(
     val source: String,
@@ -21,9 +20,14 @@ internal data class NParameterTransformScript(
                 evaluate<String>(code, filename = "n-transform.js")
             }
         } catch (e: QuickJsException) {
-            throw IOException("Failed to evaluate the n transform", e)
+            throw NTransformException("Failed to evaluate the n transform", e)
         }
     }
 }
 
 internal expect fun extractNTransformScript(baseJs: String): NParameterTransformScript
+
+internal class NTransformException(
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
