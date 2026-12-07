@@ -9,24 +9,47 @@ import kotlinx.serialization.json.*
 
 internal class InnerTubeClient(
     private val httpClient: HttpClient,
-    private val clientVersion: String,
-    private val signatureTimestamp: Int
 ) {
-    suspend fun fetchSabrUrl(videoID: String, playerJsUrl: String): String {
-        val unTransformedUrl = findRawSabrUrl(videoID)
-        return transformSabrUrl(unTransformedUrl, playerJsUrl)
+    suspend fun fetchSabrUrl(videoID: String): String {
+        val playerConfig = fetchPlayerConfig(videoID)
+        val rawSabrUrl = findRawSabrUrl(
+            videoId = videoID,
+            clientVersion = playerConfig.clientVersion,
+            signatureTimestamp = playerConfig.playerScriptConfig.signatureTimestamp
+        )
+
+        return transformSabrUrl(rawSabrUrl, playerConfig.playerScriptConfig.baseJsUrl)
     }
 
-    private suspend fun findRawSabrUrl(videoId: String): String {
-        val response = requestPlayer(videoId)
-        if (!response.status.isSuccess()) {
-            throw InnerTubeHttpException(response.status.value)
-        }
+    private suspend fun fetchPlayerConfig(videoId: String): PlayerConfig {
+        val ytcfg = fetchYoutubeHtml(videoId).let(::extractYtcfg)
 
+        return PlayerConfig(
+            clientVersion = extractClientVersion(ytcfg),
+            playerScriptConfig = PlayerConfig.PlayerScriptConfig(
+                signatureTimestamp = extractSignatureTimestamp(ytcfg),
+                baseJsUrl = extractBaseJsUrl(ytcfg)
+            )
+        )
+    }
+
+    private suspend fun fetchYoutubeHtml(videoId: String): String {
+        val response = httpClient.get("https://www.youtube.com/watch") {
+            parameter("v", videoId)
+        }
+        if (!response.status.isSuccess()) {
+            throw IOException("YouTube watch page returned HTTP ${response.status.value}")
+        }
+        return response.bodyAsText()
+    }
+
+
+    private suspend fun findRawSabrUrl(videoId: String, clientVersion: String, signatureTimestamp: Int): String {
+        val response = requestPlayer(videoId, clientVersion, signatureTimestamp)
         return extractSabrUrl(response.bodyAsText())
     }
 
-    private suspend fun requestPlayer(videoId: String): HttpResponse {
+    private suspend fun requestPlayer(videoId: String, clientVersion: String, signatureTimestamp: Int): HttpResponse {
         val body = buildJsonObject {
             put("videoId", videoId)
             putJsonObject("context") {
@@ -42,9 +65,15 @@ internal class InnerTubeClient(
             }
         }
 
-        return httpClient.post("https://www.youtube.com/youtubei/v1/player") {
+        val response = httpClient.post("https://www.youtube.com/youtubei/v1/player") {
             contentType(ContentType.Application.Json)
             setBody(body.toString())
+        }
+
+        if (response.status.isSuccess()) {
+            return response
+        } else {
+            throw InnerTubeHttpException(response.status.value)
         }
     }
 
@@ -80,8 +109,8 @@ internal class InnerTubeClient(
         return url.buildString()
     }
 
-    private suspend fun fetchBaseJs(playerJsUrl: String): String {
-        val response = httpClient.get(playerJsUrl)
+    private suspend fun fetchBaseJs(baseJsUrl: String): String {
+        val response = httpClient.get(baseJsUrl)
         if (!response.status.isSuccess()) {
             throw IOException("Failed to fetch player base.js (HTTP ${response.status.value})")
         }

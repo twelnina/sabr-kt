@@ -2,7 +2,6 @@ package io.github.twelnina.sabr.cli
 
 import io.github.twelnina.sabr.innertube.InnerTubeClient
 import io.github.twelnina.sabr.innertube.InnerTubeHttpException
-import io.github.twelnina.sabr.innertube.fetchPlayerConfig
 import io.ktor.client.*
 import io.ktor.client.engine.java.*
 import kotlinx.io.IOException
@@ -17,14 +16,10 @@ suspend fun main() {
     }
 
     val httpClient = HttpClient(Java)
+    val client = InnerTubeClient(httpClient)
+
     try {
-        val config = fetchPlayerConfig(httpClient, videoId)
-        val innerTube = InnerTubeClient(
-            httpClient = httpClient,
-            clientVersion = config.clientVersion,
-            signatureTimestamp = config.signatureTimestamp
-        )
-        val url = innerTube.fetchSabrUrl(videoId, config.baseJsUrl)
+        val url = client.fetchSabrUrl(videoId)
         println(url)
     } catch (e: InnerTubeHttpException) {
         System.err.println("Innertube Player API returned HTTP ${e.statusCode}.")
