@@ -768,7 +768,7 @@ private fun PlayerBindings.factoryCallSites(script: Node): Map<FactoryReference,
 private fun PlayerBindings.readFactoryCall(call: Node, reference: FactoryReference): FactoryCall {
     val callee = checkNotNull(call.firstChild)
     val prefix = generateSequence(callee.next) { it.next }.take(2)
-        .takeWhile { it.next?.isSpread == false }
+        .takeWhile { !it.isSpread }
         .map { it.evaluateInteger(::constantInteger) }
         .takeWhile { it != null }
         .filterNotNull()
