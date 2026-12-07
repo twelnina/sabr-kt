@@ -1,53 +1,47 @@
 package io.github.twelnina.sabr.innertube
 
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpMethod
-import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class PlayerConfigTest {
     @Test
-    fun readsPlayerConfigFromWatchPage() = runTest {
-        val engine = MockEngine { request ->
-            assertEquals(HttpMethod.Get, request.method)
-            assertEquals("https://www.youtube.com/watch?v=testVideoId", request.url.toString())
-            respond(
-                """
-                <script>ytcfg.set({"CSI_SERVICE_NAME": 'youtube', "TIMING_INFO": {"event": 'two words'}});</script>
-                <script>ytcfg.set({
-                    "EXPERIMENT_FLAGS": {"example": "brace } and quote \""},
-                    "INNERTUBE_CLIENT_VERSION": "test-version",
-                    "STS": 12345
-                });</script>
-                """.trimIndent()
-            )
-        }
+    fun extractsPlayerConfigFromWatchPageHtml() {
+        val html = """
+            <script>ytcfg.set({"CSI_SERVICE_NAME": 'youtube', "TIMING_INFO": {"event": 'two words'}});</script>
+            <script>ytcfg.set({
+                "EXPERIMENT_FLAGS": {"example": "brace } and quote \""},
+                "INNERTUBE_CLIENT_VERSION": "test-version"
+            });</script>
+            <script>ytcfg.set({
+                "STS": 12345,
+                "PLAYER_JS_URL": "/s/player/test-player/player_ias.vflset/ja_JP/base.js"
+            });</script>
+        """.trimIndent()
 
-        HttpClient(engine).use { httpClient ->
-            assertEquals(PlayerConfig("test-version", 12345), fetchPlayerConfig(httpClient, "testVideoId"))
-        }
+        val ytcfg = extractYtcfg(html)
+        assertEquals("test-version", extractClientVersion(ytcfg))
+        assertEquals(12345, extractSignatureTimestamp(ytcfg))
+        assertEquals(
+            "https://www.youtube.com/s/player/test-player/player-plasma-es6-en_US.vflset/base.js",
+            extractBaseJsUrl(ytcfg)
+        )
     }
 
     @Test
-    fun reportsMissingSignatureTimestamp() = runTest {
-        val engine = MockEngine {
-            respond("""<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version"});</script>""")
-        }
+    fun reportsMissingSignatureTimestamp() {
+        val ytcfg = extractYtcfg(
+            """<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version"});</script>"""
+        )
 
-        HttpClient(engine).use { httpClient ->
-            val error = assertFailsWith<IOException> { fetchPlayerConfig(httpClient, "testVideoId") }
-            assertEquals("YouTube ytcfg is missing a valid STS", error.message)
-        }
+        val error = assertFailsWith<IOException> { extractSignatureTimestamp(ytcfg) }
+        assertEquals("YouTube ytcfg is missing a valid STS", error.message)
     }
 
     @Test
-    fun mergesConfigEntriesAndUsesTheLastValueForDuplicateKeys() = runTest {
+    fun mergesConfigEntriesAndUsesTheLastValueForDuplicateKeys() {
         val html = """
             <script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "old-version"});</script>
             <script>ytcfg
@@ -57,89 +51,154 @@ class PlayerConfigTest {
             <script>ytcfg.set({"STS": 23456});</script>
         """.trimIndent()
 
-        assertEquals(PlayerConfig("new-version", 23456), readConfig(html))
+        assertEquals(
+            Json.parseToJsonElement("""{"INNERTUBE_CLIENT_VERSION":"new-version","STS":23456}"""),
+            extractYtcfg(html)
+        )
     }
 
     @Test
-    fun skipsUnterminatedObjectAndReadsTheNextConfig() = runTest {
+    fun skipsUnterminatedObjectAndReadsTheNextConfig() {
         val html = """
             <script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "incomplete", "STS": 1</script>
             <script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version", "STS": 12345});</script>
         """.trimIndent()
 
-        assertEquals(PlayerConfig("test-version", 12345), readConfig(html))
+        assertEquals(
+            Json.parseToJsonElement("""{"INNERTUBE_CLIENT_VERSION":"test-version","STS":12345}"""),
+            extractYtcfg(html)
+        )
     }
 
     @Test
-    fun skipsInvalidJsonWithoutOverwritingValidValues() = runTest {
+    fun skipsInvalidJsonWithoutOverwritingValidValues() {
         val html = """
             <script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version", "STS": 12345});</script>
             <script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "invalid", "STS": });</script>
         """.trimIndent()
 
-        assertEquals(PlayerConfig("test-version", 12345), readConfig(html))
+        assertEquals(
+            Json.parseToJsonElement("""{"INNERTUBE_CLIENT_VERSION":"test-version","STS":12345}"""),
+            extractYtcfg(html)
+        )
     }
 
     @Test
-    fun reportsMissingClientVersionWhenNoConfigObjectIsPresent() = runTest {
+    fun reportsMissingClientVersionWhenNoConfigObjectIsPresent() {
         val html = """
             <script>someytcfg.set({"INNERTUBE_CLIENT_VERSION": "other", "STS": 1});</script>
             <script>ytcfg.set("INNERTUBE_CLIENT_VERSION", "test-version");</script>
         """.trimIndent()
 
-        val error = assertFailsWith<IOException> { readConfig(html) }
+        val error = assertFailsWith<IOException> { extractClientVersion(extractYtcfg(html)) }
         assertEquals("YouTube ytcfg is missing a valid INNERTUBE_CLIENT_VERSION", error.message)
     }
 
     @Test
-    fun rejectsInvalidClientVersions() = runTest {
+    fun rejectsInvalidClientVersions() {
         for (version in listOf("\"\"", "\"   \"", "123", "true", "null", "{}", "[]")) {
-            val html = """<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": $version, "STS": 12345});</script>"""
+            val ytcfg = extractYtcfg("""<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": $version});</script>""")
 
             val error = assertFailsWith<IOException>("INNERTUBE_CLIENT_VERSION = $version") {
-                readConfig(html)
+                extractClientVersion(ytcfg)
             }
             assertEquals("YouTube ytcfg is missing a valid INNERTUBE_CLIENT_VERSION", error.message)
         }
     }
 
     @Test
-    fun rejectsInvalidSignatureTimestamps() = runTest {
+    fun rejectsInvalidSignatureTimestamps() {
         for (timestamp in listOf("0", "-1", "1.5", "2147483648", "\"12345\"", "true", "null", "{}", "[]")) {
-            val html = """<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version", "STS": $timestamp});</script>"""
+            val ytcfg = extractYtcfg("""<script>ytcfg.set({"STS": $timestamp});</script>""")
 
-            val error = assertFailsWith<IOException>("STS = $timestamp") { readConfig(html) }
+            val error = assertFailsWith<IOException>("STS = $timestamp") {
+                extractSignatureTimestamp(ytcfg)
+            }
             assertEquals("YouTube ytcfg is missing a valid STS", error.message)
         }
     }
 
     @Test
-    fun acceptsPositiveIntBoundariesForSignatureTimestamp() = runTest {
+    fun acceptsPositiveIntBoundariesForSignatureTimestamp() {
         for (timestamp in listOf(1, Int.MAX_VALUE)) {
-            val html = """<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version", "STS": $timestamp});</script>"""
+            val ytcfg = extractYtcfg("""<script>ytcfg.set({"STS": $timestamp});</script>""")
 
-            assertEquals(PlayerConfig("test-version", timestamp), readConfig(html))
+            assertEquals(timestamp, extractSignatureTimestamp(ytcfg))
         }
     }
 
     @Test
-    fun reportsHttpErrorEvenWhenBodyContainsValidConfig() = runTest {
-        val html = """<script>ytcfg.set({"INNERTUBE_CLIENT_VERSION": "test-version", "STS": 12345});</script>"""
+    fun prefersPlayerJsUrlOverWebPlayerContextUrls() {
+        val ytcfg = extractYtcfg(
+            """
+            <script>ytcfg.set({
+                "PLAYER_JS_URL": "https://www.youtube.com/s/player/top-level/base.js",
+                "WEB_PLAYER_CONTEXT_CONFIGS": {
+                    "WEB": {"jsUrl": "/s/player/context-player/base.js"}
+                }
+            });</script>
+            """.trimIndent()
+        )
 
-        val error = assertFailsWith<IOException> {
-            readConfig(html, HttpStatusCode.ServiceUnavailable)
-        }
-        assertEquals("YouTube watch page returned HTTP 503", error.message)
+        assertEquals(
+            "https://www.youtube.com/s/player/top-level/player-plasma-es6-en_US.vflset/base.js",
+            extractBaseJsUrl(ytcfg)
+        )
     }
 
-    private suspend fun readConfig(
-        html: String,
-        status: HttpStatusCode = HttpStatusCode.OK
-    ): PlayerConfig = HttpClient(MockEngine) {
-        engine {
-            addHandler { respond(html, status) }
-        }
-    }.use { httpClient ->
-        fetchPlayerConfig(httpClient, "testVideoId")
+    @Test
+    fun fallsBackToFirstUsableWebPlayerContextUrl() {
+        val ytcfg = extractYtcfg(
+            """
+            <script>ytcfg.set({
+                "PLAYER_JS_URL": "/invalid/base.js",
+                "WEB_PLAYER_CONTEXT_CONFIGS": {
+                    "INVALID": {"jsUrl": 123},
+                    "WEB": {"jsUrl": "//www.youtube.com/s/player/context-player/base.js"},
+                    "OTHER": {"jsUrl": "/s/player/other-player/base.js"}
+                }
+            });</script>
+            """.trimIndent()
+        )
+
+        assertEquals(
+            "https://www.youtube.com/s/player/context-player/player-plasma-es6-en_US.vflset/base.js",
+            extractBaseJsUrl(ytcfg)
+        )
+    }
+
+    @Test
+    fun fallsBackToWebPlayerContextWhenPlayerJsUrlIsAbsent() {
+        val ytcfg = extractYtcfg(
+            """
+            <script>ytcfg.set({
+                "WEB_PLAYER_CONTEXT_CONFIGS": {
+                    "WEB": {"jsUrl": "/s/player/context-player/base.js"}
+                }
+            });</script>
+            """.trimIndent()
+        )
+
+        assertEquals(
+            "https://www.youtube.com/s/player/context-player/player-plasma-es6-en_US.vflset/base.js",
+            extractBaseJsUrl(ytcfg)
+        )
+    }
+
+    @Test
+    fun reportsMissingValidPlayerId() {
+        val ytcfg = extractYtcfg(
+            """
+            <script>ytcfg.set({
+                "PLAYER_JS_URL": "/s/player/invalid.id/base.js",
+                "WEB_PLAYER_CONTEXT_CONFIGS": {
+                    "WEB": {"jsUrl": "/base.js"}
+                }
+            });</script>
+            """.trimIndent()
+        )
+
+        val error = assertFailsWith<IOException> { extractBaseJsUrl(ytcfg) }
+        assertEquals("Youtube ytcfg is missing a valid player ID", error.message)
     }
 }

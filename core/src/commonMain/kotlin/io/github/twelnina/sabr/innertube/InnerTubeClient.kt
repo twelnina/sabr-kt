@@ -12,7 +12,7 @@ internal class InnerTubeClient(
 ) {
     suspend fun fetchSabrUrl(videoID: String): String {
         val playerConfig = fetchPlayerConfig(videoID)
-        val rawSabrUrl = findRawSabrUrl(
+        val rawSabrUrl = fetchRawSabrUrl(
             videoId = videoID,
             clientVersion = playerConfig.clientVersion,
             signatureTimestamp = playerConfig.playerScriptConfig.signatureTimestamp
@@ -44,7 +44,7 @@ internal class InnerTubeClient(
     }
 
 
-    private suspend fun findRawSabrUrl(videoId: String, clientVersion: String, signatureTimestamp: Int): String {
+    private suspend fun fetchRawSabrUrl(videoId: String, clientVersion: String, signatureTimestamp: Int): String {
         val response = requestPlayer(videoId, clientVersion, signatureTimestamp)
         return extractSabrUrl(response.bodyAsText())
     }
