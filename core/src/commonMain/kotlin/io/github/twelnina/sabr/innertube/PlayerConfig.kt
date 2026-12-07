@@ -11,7 +11,7 @@ import kotlinx.serialization.json.*
 internal data class PlayerConfig(
     val clientVersion: String,
     val signatureTimestamp: Int,
-    val baseJsUrl: String? = null
+    val baseJsUrl: String
 )
 
 internal suspend fun fetchPlayerConfig(httpClient: HttpClient, videoId: String): PlayerConfig {
@@ -37,22 +37,24 @@ private fun extractSignatureTimestamp(ytcfg: JsonObject): Int =
         ?.takeIf { it > 0 }
         ?: throw IOException("YouTube ytcfg is missing a valid STS")
 
-private fun extractBaseJsUrl(ytcfg: JsonObject): String? =
-    extractPlayerId(ytcfg)?.let { playerId ->
+private fun extractBaseJsUrl(ytcfg: JsonObject): String =
+    extractPlayerId(ytcfg).let { playerId ->
         "https://www.youtube.com/s/player/$playerId/player-plasma-es6-en_US.vflset/base.js"
     }
 
-private fun extractPlayerId(ytcfg: JsonObject): String? {
+private fun extractPlayerId(ytcfg: JsonObject): String {
     val playerIdPattern = Regex("""^(?:(?:https:)?//[^/\s?#]+)?/s/player/([A-Za-z0-9_-]+)/""")
 
     val contexts = ytcfg["WEB_PLAYER_CONTEXT_CONFIGS"] as? JsonObject
     val candidates = sequenceOf(ytcfg["PLAYER_JS_URL"]) +
-            contexts.orEmpty().values.asSequence().map { it as? JsonObject }
+            contexts.orEmpty().values.asSequence().map { (it as? JsonObject)?.get("jsUrl") }
 
-    return candidates.firstNotNullOfOrNull { candidate ->
-        val value = candidate as? JsonPrimitive ?: return@firstNotNullOfOrNull null
-        playerIdPattern.find(value.content.trim())?.groupValues?.get(1)
-    }
+    return candidates
+        .filterIsInstance<JsonPrimitive>()
+        .filter { it.isString }
+        .firstNotNullOfOrNull { candidate ->
+            playerIdPattern.find(candidate.content.trim())?.groupValues?.get(1)
+        } ?: throw IOException("Youtube ytcfg is missing a valid player ID")
 }
 
 private suspend fun fetchYoutubeHtml(httpClient: HttpClient, videoId: String): String {

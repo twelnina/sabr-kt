@@ -25,11 +25,7 @@ suspend fun main() {
             signatureTimestamp = config.signatureTimestamp
         )
         val url = innerTube.fetchSabrUrl(videoId, config.baseJsUrl)
-        if (url == null) {
-            System.err.println("No SABR URL found for $videoId")
-        } else {
-            println(url)
-        }
+        println(url)
     } catch (e: InnerTubeHttpException) {
         System.err.println("Innertube Player API returned HTTP ${e.statusCode}.")
     } catch (e: IOException) {
