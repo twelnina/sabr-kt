@@ -10,15 +10,28 @@ import kotlinx.serialization.json.*
 internal class InnerTubeClient(
     private val httpClient: HttpClient,
 ) {
-    suspend fun fetchSabrUrl(videoID: String): String {
-        val playerConfig = fetchPlayerConfig(videoID)
-        val rawSabrUrl = fetchRawSabrUrl(
-            videoId = videoID,
-            clientVersion = playerConfig.clientVersion,
-            signatureTimestamp = playerConfig.playerScriptConfig.signatureTimestamp
+    suspend fun fetchSabrPlaybackInfo(videoId: String): SabrPlaybackInfo {
+        val wathPageConfig = fetchPlayerConfig(videoId)
+        val playerResponse = fetchPlayerResponseJson(
+            videoId = videoId,
+            clientVersion = wathPageConfig.clientVersion,
+            signatureTimestamp = wathPageConfig.playerScriptConfig.signatureTimestamp
         )
 
-        return transformSabrUrl(rawSabrUrl, playerConfig.playerScriptConfig.baseJsUrl)
+        val streamingData = extractStreamingData(playerResponse)
+        val playerConfig = extractPlayerConfig(playerResponse)
+
+        val rawSabrUrl = extractServerAbrStreamingUrl(streamingData)
+        val adaptiveFormats = extractAdaptiveFormats(streamingData)
+        val ustreamerConfig = extractVideoPlaybackUstreamerConfig(playerConfig)
+
+        val baseJs = fetchBaseJs(wathPageConfig.playerScriptConfig.baseJsUrl)
+
+        return SabrPlaybackInfo(
+            serverAbrStreamingUrl = transformSabrUrl(rawSabrUrl, baseJs),
+            adaptiveFormats = adaptiveFormats,
+            videoPlaybackUstreamerConfig = ustreamerConfig
+        )
     }
 
     private suspend fun fetchPlayerConfig(videoId: String): PlayerConfig {
@@ -47,12 +60,11 @@ internal class InnerTubeClient(
     }
 
 
-    private suspend fun fetchRawSabrUrl(videoId: String, clientVersion: String, signatureTimestamp: Int): String {
-        val response = requestPlayer(videoId, clientVersion, signatureTimestamp)
-        return extractSabrUrl(response.bodyAsText())
-    }
-
-    private suspend fun requestPlayer(videoId: String, clientVersion: String, signatureTimestamp: Int): HttpResponse {
+    private suspend fun fetchPlayerResponseJson(
+        videoId: String,
+        clientVersion: String,
+        signatureTimestamp: Int
+    ): JsonObject {
         val body = buildJsonObject {
             put("videoId", videoId)
             putJsonObject("context") {
@@ -74,43 +86,13 @@ internal class InnerTubeClient(
         }
 
         if (response.status.isSuccess()) {
-            return response
+            return Json.parseToJsonElement(response.bodyAsText()) as? JsonObject
+                ?: throw InnerTubeResponseException("Expected a JSON object")
         } else {
             throw InnerTubeHttpException(response.status.value)
         }
     }
 
-    private fun extractSabrUrl(body: String): String {
-        val response = Json.parseToJsonElement(body) as? JsonObject
-            ?: throw InnerTubeResponseException("Expected a JSON object")
-        val streamingData = response["streamingData"] as? JsonObject
-            ?: throw InnerTubeResponseException("Expected a JSON object at streamingData")
-        val url = (streamingData["serverAbrStreamingUrl"] as? JsonPrimitive)
-            ?.takeIf { it.isString }
-            ?.content
-            ?.trim()
-            ?: throw InnerTubeResponseException("Expected a string at streamingData.serverAbrStreamingUrl")
-
-        if (!isAbsoluteHttpUrl(url)) {
-            throw InnerTubeResponseException(
-                "Expected an absolute HTTP(S) URL at streamingData.serverAbrStreamingUrl"
-            )
-        }
-
-        return url
-    }
-
-    private suspend fun transformSabrUrl(sabrUrl: String, baseJsUrl: String): String {
-        val url = URLBuilder().takeFrom(sabrUrl)
-        val n = url.parameters["n"]
-            ?: throw InnerTubeResponseException("Missing 'n' query parameter at streamingData.serverAbrStreamingUrl")
-
-        val baseJs = fetchBaseJs(baseJsUrl)
-        val transformedN = extractNTransformScript(baseJs).evaluate(n)
-
-        url.parameters["n"] = transformedN
-        return url.buildString()
-    }
 
     private suspend fun fetchBaseJs(baseJsUrl: String): String {
         val response = httpClient.get(baseJsUrl)
@@ -124,27 +106,6 @@ internal class InnerTubeClient(
     }
 }
 
-
-private fun isAbsoluteHttpUrl(value: String): Boolean {
-    val authorityAndPath = value.substringAfter("://", missingDelimiterValue = "")
-    if (authorityAndPath.isEmpty() || authorityAndPath.startsWith('/')) return false
-    if (value.any { it.isWhitespace() || it.isISOControl() || it in "\\\"<>^`{|}" }) return false
-    if (value.hasInvalidPercentEscape()) return false
-
-    val url = try {
-        URLBuilder().takeFrom(value)
-    } catch (_: URLParserException) {
-        return false
-    }
-
-    return (url.protocolOrNull == URLProtocol.HTTP || url.protocolOrNull == URLProtocol.HTTPS) &&
-            url.host.isNotEmpty()
-}
-
-private fun String.hasInvalidPercentEscape(): Boolean {
-    val invalidPercentEscape = Regex("%(?![0-9A-Fa-f]{2})")
-    return invalidPercentEscape.containsMatchIn(this)
-}
 
 internal class InnerTubeHttpException(
     val statusCode: Int,

@@ -22,8 +22,8 @@ suspend fun main() {
     val client = InnerTubeClient(httpClient)
 
     try {
-        val url = client.fetchSabrUrl(videoId)
-        println(url)
+        val info = client.fetchSabrPlaybackInfo(videoId)
+        println(info.serverAbrStreamingUrl)
     } catch (e: InnerTubeHttpException) {
         System.err.println(e.message)
     } catch (e: PlayerConfigException) {
